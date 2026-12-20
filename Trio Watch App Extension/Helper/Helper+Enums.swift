@@ -43,6 +43,7 @@ struct PendingBolusOverride: Equatable {
     let overriddenChecks: [String]
     /// When the phone asked, on the phone's clock. Sent back unchanged so the phone can tell an expired confirmation.
     let issuedAt: TimeInterval
+    let reminder: WatchMealReminder?
 }
 
 enum WatchSize {

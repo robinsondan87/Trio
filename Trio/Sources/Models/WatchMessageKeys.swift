@@ -1,5 +1,25 @@
 import Foundation
 
+/// Separate metadata: the top-level carbs key routes the message to the carb handler.
+struct WatchMealReminder: Equatable {
+    let minutes: Int
+    let grams: Int
+
+    init?(minutes: Int, grams: Int) {
+        guard (1 ... 60).contains(minutes), grams > 0 else { return nil }
+        self.minutes = minutes
+        self.grams = grams
+    }
+
+    init?(message: [String: Any]) {
+        guard let values = message[WatchMessageKeys.mealReminder] as? [String: Int],
+              let minutes = values["minutes"], let grams = values["grams"] else { return nil }
+        self.init(minutes: minutes, grams: grams)
+    }
+
+    var payload: [String: Int] { ["minutes": minutes, "grams": grams] }
+}
+
 enum WatchMealNote {
     static func normalized(_ text: String?) -> String? {
         guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
@@ -38,6 +58,9 @@ enum WatchMessageKeys {
     static let bolus = "bolus"
     static let carbs = "carbs"
     static let mealNote = "mealNote"
+    static let mealReminder = "mealReminder"
+    static let mealReminderEnabled = "mealReminderEnabled"
+    static let mealReminderFireDate = "mealReminderFireDate"
     static let cancelBolus = "cancelBolus"
     static let bolusCanceled = "bolusCanceled"
     static let bolusProgress = "bolusProgress"

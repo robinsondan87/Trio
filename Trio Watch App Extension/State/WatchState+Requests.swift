@@ -10,12 +10,14 @@ extension WatchState {
         guard refuseIfExpired(at: now) == false else { return }
 
         let carbs = carbsAmount
+        let reminder = mealReminder(for: carbs)
         let note = mealNote
         clearEntry()
         if carbs > 0 {
             sendCarbsRequest(carbs, now, note: note)
         }
-        sendBolusRequest(Decimal(amount))
+        // Do not arm the timer on the earlier carb save if a bolus is still pending.
+        sendBolusRequest(Decimal(amount), reminder: reminder)
     }
 
     /// Sends a carbs-only entry ("Log Carbs"). Refuses an entry older than `entryLifetime` and clears it instead.
@@ -23,8 +25,9 @@ extension WatchState {
         guard refuseIfExpired(at: now) == false else { return }
 
         let note = mealNote
+        let reminder = mealReminder(for: amount)
         clearEntry()
-        sendCarbsRequest(amount, now, note: note)
+        sendCarbsRequest(amount, now, note: note, reminder: reminder)
     }
 
     private func refuseIfExpired(at now: Date) -> Bool {
@@ -39,7 +42,11 @@ extension WatchState {
     /// - Parameters:
     ///   - amount: The insulin amount to be delivered
     ///   - pendingOverride: The phone's request to confirm past failed safety checks, if the user just confirmed it
-    func sendBolusRequest(_ amount: Decimal, confirming pendingOverride: PendingBolusOverride? = nil) {
+    func sendBolusRequest(
+        _ amount: Decimal,
+        confirming pendingOverride: PendingBolusOverride? = nil,
+        reminder: WatchMealReminder? = nil
+    ) {
         pendingBolusOverride = nil
         guard isAllowedByUsageMode(\.allowsTreatments, .bolus, action: "Bolus") else { return }
 
@@ -54,6 +61,9 @@ extension WatchState {
         var message: [String: Any] = [
             WatchMessageKeys.bolus: amount
         ]
+        if let timer = pendingOverride?.reminder ?? reminder {
+            message[WatchMessageKeys.mealReminder] = timer.payload
+        }
         if let pendingOverride {
             WatchLogger.shared.info(
                 .bolus,
@@ -72,13 +82,14 @@ extension WatchState {
     /// - Parameters:
     ///   - amount: The amount of carbs in grams
     ///   - date: The timestamp for the carb entry (defaults to current time)
-    func sendCarbsRequest(_ amount: Int, _ date: Date = Date(), note: String? = nil) {
+    func sendCarbsRequest(_ amount: Int, _ date: Date = Date(), note: String? = nil, reminder: WatchMealReminder? = nil) {
         guard isAllowedByUsageMode(\.allowsTreatments, .treatments, action: "Carbs") else { return }
         guard let session = reachableSession(.treatments, notSentLog: "Carbs request not sent, phone unreachable") else { return }
 
         WatchLogger.shared.info(.treatments, "Carbs of \(amount) g requested for \(date)")
 
-        let message = WatchMealNote.carbsMessage(grams: amount, date: date, note: note)
+        var message = WatchMealNote.carbsMessage(grams: amount, date: date, note: note)
+        if let reminder { message[WatchMessageKeys.mealReminder] = reminder.payload }
         send(message, on: session, .treatments, failureLog: "Sending carbs request failed")
     }
 

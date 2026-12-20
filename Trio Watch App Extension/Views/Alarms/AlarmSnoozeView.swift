@@ -63,6 +63,20 @@ struct AlarmSnoozeView: View {
             .accessibilityHint(Text(String(localized: "Opens snooze options", comment: "Accessibility hint")))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { showingSnoozeOptions = true }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let fireDate = state.mealReminderFireDate, fireDate > now {
+                    HStack(spacing: 5) {
+                        Image(systemName: "fork.knife")
+                        Text(timerInterval: now ... fireDate, countsDown: true)
+                            .monospacedDigit()
+                            .multilineTextAlignment(.center)
+                            .frame(width: 76)
+                            .accessibilityLabel("Meal timer")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                }
+            }
         }
         .sheet(isPresented: $showingSnoozeOptions) {
             AlarmSnoozeOptionsView(state: state) {

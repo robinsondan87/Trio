@@ -218,6 +218,8 @@ import WatchKit
         watchState.carbsAmount = 20
         watchState.mealNote = "Toast"
         watchState.bolusAmount = 3.0
+        watchState.mealReminderEnabled = true
+        watchState.mealReminderMinutes = 12
         watchState.confirmationProgress = 0.5
         watchState.markEntryEdited(at: entryStart)
     }
@@ -226,6 +228,7 @@ import WatchKit
         #expect(watchState.bolusAmount == 0)
         #expect(watchState.carbsAmount == 0)
         #expect(watchState.mealNote.isEmpty)
+        #expect(watchState.mealReminderMinutes == 0)
         #expect(watchState.confirmationProgress == 0)
         #expect(watchState.entryEditedAt == nil)
     }
@@ -282,6 +285,60 @@ import WatchKit
 
         #expect(watchState.acknowledgmentMessage == WatchState.entryExpiredMessage)
         expectEntryCleared()
+    }
+
+    @Test("Phone cancellation clears the countdown and an older snapshot cannot restore it")
+    func testMealTimerSync() {
+        let now = Date().timeIntervalSince1970
+        let armed: [String: Any] = [
+            WatchMessageKeys.date: now - 1,
+            WatchMessageKeys.mealReminderEnabled: true,
+            WatchMessageKeys.mealReminderFireDate: now + 600
+        ]
+        #expect(watchState.acceptWatchStatePayload([WatchMessageKeys.watchState: armed]))
+        #expect(watchState.mealReminderEnabled)
+        #expect(watchState.mealReminderFireDate == Date(timeIntervalSince1970: now + 600))
+        watchState.mealReminderMinutes = 10
+        let cancelled: [String: Any] = [
+            WatchMessageKeys.date: now,
+            WatchMessageKeys.mealReminderEnabled: false,
+            WatchMessageKeys.mealReminderFireDate: 0.0
+        ]
+        #expect(watchState.acceptWatchStatePayload([WatchMessageKeys.watchState: cancelled]))
+        #expect(!watchState.acceptWatchStatePayload([WatchMessageKeys.watchState: armed]))
+        #expect(watchState.mealReminderFireDate == nil)
+        #expect(watchState.mealReminderMinutes == 0)
+    }
+
+    @Test("Meal timers require an enabled option, a meal and an explicit duration") func testMealTimerOptIn() {
+        watchState.mealReminderMinutes = 12
+        #expect(watchState.mealReminder(for: 20) == nil)
+        watchState.mealReminderEnabled = true
+        #expect(watchState.mealReminder(for: 0) == nil)
+        #expect(watchState.mealReminder(for: 20)?.minutes == 12)
+        watchState.clearEntry()
+        #expect(watchState.mealReminder(for: 20) == nil)
+    }
+
+    @Test("Timer metadata survives WatchConnectivity without changing bolus routing")
+    func testMealTimerPayload() throws {
+        for minutes in [1, 18, 60] {
+            let timer = try #require(WatchMealReminder(minutes: minutes, grams: 4))
+            let message: [String: Any] = [WatchMessageKeys.mealReminder: timer.payload, WatchMessageKeys.bolus: 1.0]
+            let data = try PropertyListSerialization.data(fromPropertyList: message, format: .binary, options: 0)
+            let decoded = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+            #expect(WatchMealReminder(message: decoded) == timer)
+            #expect(decoded[WatchMessageKeys.carbs] == nil)
+            #expect(decoded[WatchMessageKeys.date] == nil)
+        }
+    }
+
+    @Test("Invalid or absent timer metadata is ignored") func testInvalidMealTimer() {
+        #expect(WatchMealReminder(message: [:]) == nil)
+        #expect(WatchMealReminder(message: [WatchMessageKeys.mealReminder: "10"]) == nil)
+        for minutes in [-1, 0, 61] {
+            #expect(WatchMealReminder(minutes: minutes, grams: 3) == nil)
+        }
     }
 
     @Test("Meal notes round-trip only on carb messages") func testMealNote() {

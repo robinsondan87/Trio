@@ -6,6 +6,10 @@ import Swinject
     import AlarmKit
 #endif
 
+extension Notification.Name {
+    static let mealReminderChanged = Notification.Name("Trio.mealReminderChanged")
+}
+
 struct PendingMealTimeReminder: Equatable, Codable {
     var fireDate: Date
     var carbs: Decimal
@@ -123,6 +127,7 @@ protocol MealTimeReminderService: AnyObject {
         expiryTask?.cancel()
         expiryTask = nil
         pendingReminder = reminder
+        Foundation.NotificationCenter.default.post(name: .mealReminderChanged, object: nil)
 
         guard let reminder else {
             UserDefaults.standard.removeObject(forKey: Self.pendingReminderDefaultsKey)

@@ -47,6 +47,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     @Injected() private var bolusSafetyValidator: BolusSafetyValidator!
     @Injected() private var iobService: IOBService!
     @Injected() private var notificationsManager: UserNotificationsManager!
+    @Injected() private var mealTimeReminderService: MealTimeReminderService!
     @Injected() private var fetchGlucoseManager: FetchGlucoseManager!
     @Injected() private var keychain: Keychain!
 
@@ -86,6 +87,9 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
         broadcaster.register(SettingsObserver.self, observer: self)
         broadcaster.register(PumpSettingsObserver.self, observer: self)
         broadcaster.register(SnoozeObserver.self, observer: self)
+        Foundation.NotificationCenter.default.publisher(for: .mealReminderChanged)
+            .sink { [weak self] _ in self?.scheduleWatchStatePush() }
+            .store(in: &subscriptions)
 
         // Observer for OrefDetermination and adjustments
         coreDataPublisher =
@@ -712,7 +716,10 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
         var state = state
         state.date = Date()
 
-        return Self.watchStateToDictionary(from: state)
+        var payload = Self.watchStateToDictionary(from: state)
+        payload[WatchMessageKeys.mealReminderEnabled] = settingsManager.settings.mealTimeReminderEnabled
+        payload[WatchMessageKeys.mealReminderFireDate] = mealTimeReminderService.pendingReminder?.fireDate.timeIntervalSince1970 ?? 0
+        return payload
     }
 
     @MainActor private func updateApplicationContext(with payload: [String: Any]) {
@@ -836,14 +843,22 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                       message[WatchMessageKeys.date] == nil
             {
                 info(.watch, "Watch requested bolus of \(bolusAmount) U")
-                self.handleBolusRequest(Decimal(bolusAmount), overriding: self.overriddenBolusChecks(in: message))
+                self.handleBolusRequest(
+                    Decimal(bolusAmount),
+                    overriding: self.overriddenBolusChecks(in: message),
+                    reminder: WatchMealReminder(message: message)
+                )
             } else if let carbsAmount = message[WatchMessageKeys.carbs] as? Int,
                       let timestamp = message[WatchMessageKeys.date] as? TimeInterval,
                       message[WatchMessageKeys.bolus] == nil
             {
                 let date = Date(timeIntervalSince1970: timestamp)
                 info(.watch, "Watch requested \(carbsAmount) g carbs at \(date)")
-                self.handleCarbsRequest(carbsAmount, date, note: WatchMealNote.storedNote(from: message))
+                self.handleCarbsRequest(
+                    carbsAmount, date,
+                    note: WatchMealNote.storedNote(from: message),
+                    reminder: WatchMealReminder(message: message)
+                )
             } else if let bolusAmount = message[WatchMessageKeys.bolus] as? Double,
                       let carbsAmount = message[WatchMessageKeys.carbs] as? Int,
                       let timestamp = message[WatchMessageKeys.date] as? TimeInterval
@@ -1010,10 +1025,10 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     /// - Parameters:
     ///   - amount: The requested bolus amount in units
     ///   - overriding: Safety checks the user has confirmed on the Watch to bolus through
-    private func handleBolusRequest(_ amount: Decimal, overriding: Set<BolusSafetyCheck>) {
+    private func handleBolusRequest(_ amount: Decimal, overriding: Set<BolusSafetyCheck>, reminder: WatchMealReminder?) {
         guard isWatchActionAllowed(\.allowsTreatments, action: "bolus") else { return }
         Task {
-            guard passesBolusSafetyChecks(amount, overriding: overriding) else { return }
+            guard passesBolusSafetyChecks(amount, overriding: overriding, reminder: reminder) else { return }
 
             await apsManager.enactBolus(amount: Double(amount), isSMB: false) { success, message in
                 // Acknowledge success or error of bolus
@@ -1022,8 +1037,21 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                     message: message,
                     ackCode: success == true ? .genericSuccess : .genericFailure
                 )
+                if success { self.scheduleMealReminder(reminder, bolus: amount) }
             }
             debug(.bolus, "Watch bolus of \(amount) U handed to APS manager")
+        }
+    }
+
+    private func scheduleMealReminder(_ reminder: WatchMealReminder?, bolus: Decimal) {
+        guard let reminder else { return }
+        Task { @MainActor in
+            guard settingsManager.settings.mealTimeReminderEnabled else { return }
+            await mealTimeReminderService.scheduleEatReminder(
+                after: TimeInterval(reminder.minutes * 60),
+                carbs: Decimal(reminder.grams),
+                bolusAmount: bolus
+            )
         }
     }
 
@@ -1037,7 +1065,11 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     ///   - amount: The requested bolus amount in units
     ///   - overriding: Safety checks the user has already confirmed on the Watch to bolus through
     /// - Returns: `true` if the bolus may be enacted
-    private func passesBolusSafetyChecks(_ amount: Decimal, overriding: Set<BolusSafetyCheck>) -> Bool {
+    private func passesBolusSafetyChecks(
+        _ amount: Decimal,
+        overriding: Set<BolusSafetyCheck>,
+        reminder: WatchMealReminder? = nil
+    ) -> Bool {
         let result = bolusSafetyValidator.validateLimits(bolusAmount: amount, overriding: overriding)
 
         guard case let .rejected(reason) = result else {
@@ -1055,16 +1087,13 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
         }
 
         info(.bolus, "Watch bolus of \(amount) U needs confirmation past safety check: \(message)")
-        sendAcknowledgment(
-            toWatch: false,
-            message: message,
-            ackCode: .bolusNeedsOverride,
-            details: [
-                WatchMessageKeys.bolus: NSDecimalNumber(decimal: amount),
-                WatchMessageKeys.overriddenBolusChecks: overriding.union([reason.check]).map(\.rawValue).sorted(),
-                WatchMessageKeys.bolusOverrideIssuedAt: Date().timeIntervalSince1970
-            ]
-        )
+        var details: [String: Any] = [
+            WatchMessageKeys.bolus: NSDecimalNumber(decimal: amount),
+            WatchMessageKeys.overriddenBolusChecks: overriding.union([reason.check]).map(\.rawValue).sorted(),
+            WatchMessageKeys.bolusOverrideIssuedAt: Date().timeIntervalSince1970
+        ]
+        if let reminder { details[WatchMessageKeys.mealReminder] = reminder.payload }
+        sendAcknowledgment(toWatch: false, message: message, ackCode: .bolusNeedsOverride, details: details)
         return false
     }
 
@@ -1088,7 +1117,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     /// - Parameters:
     ///   - amount: The carbs amount in grams
     ///   - date: Timestamp for the carbs entry
-    private func handleCarbsRequest(_ amount: Int, _ date: Date, note: String) {
+    private func handleCarbsRequest(_ amount: Int, _ date: Date, note: String, reminder: WatchMealReminder?) {
         guard isWatchActionAllowed(\.allowsTreatments, action: "carbs") else { return }
         Task {
             let context = CoreDataStack.shared.newTaskContext()
@@ -1116,6 +1145,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                     }
                     try context.save()
                     debug(.treatments, "Saved \(amount) g carbs from watch")
+                    if reminder?.grams == amount { self.scheduleMealReminder(reminder, bolus: 0) }
 
                     // Acknowledge success
                     self.sendAcknowledgment(

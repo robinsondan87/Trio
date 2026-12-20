@@ -40,6 +40,14 @@ import WidgetKit
     /// used to store carbs for combined meal-bolus-treatments
     var carbsAmount: Int = 0
     var mealNote = ""
+    var mealReminderMinutes = 0
+    var mealReminderEnabled = false
+    var mealReminderFireDate: Date?
+
+    func mealReminder(for grams: Int) -> WatchMealReminder? {
+        guard mealReminderEnabled else { return nil }
+        return WatchMealReminder(minutes: mealReminderMinutes, grams: grams)
+    }
     var fatAmount: Int = 0
     var proteinAmount: Int = 0
     var bolusAmount: Double = 0.0
@@ -281,6 +289,7 @@ import WidgetKit
         bolusAmount = 0
         carbsAmount = 0
         mealNote = ""
+        mealReminderMinutes = 0
         fatAmount = 0
         proteinAmount = 0
         recommendedBolus = 0
@@ -635,7 +644,8 @@ import WidgetKit
                             amount: amount.decimalValue,
                             reason: ackMessage,
                             overriddenChecks: overriddenChecks,
-                            issuedAt: issuedAt
+                            issuedAt: issuedAt,
+                            reminder: WatchMealReminder(message: message)
                         )
                     } else {
                         self.handleAcknowledgment(success: false, message: ackMessage, isFinal: true)
@@ -828,6 +838,11 @@ import WidgetKit
         }
 
         // Only assign on change, so the observable and UserDefaults aren't touched on every state push
+        mealReminderEnabled = message[WatchMessageKeys.mealReminderEnabled] as? Bool ?? false
+        if !mealReminderEnabled { mealReminderMinutes = 0 }
+        let alarmTime = message[WatchMessageKeys.mealReminderFireDate] as? TimeInterval ?? 0
+        mealReminderFireDate = alarmTime > 0 ? Date(timeIntervalSince1970: alarmTime) : nil
+
         if let rawValue = message[WatchMessageKeys.watchUsageMode] as? String,
            let watchUsageMode = WatchUsageMode(rawValue: rawValue),
            watchUsageMode != self.watchUsageMode

@@ -9,6 +9,8 @@ struct CarbsInputView: View {
     @FocusState private var isCrownFocused: Bool // Manage crown focus
     @State private var editingNote = false
     @State private var draftNote = ""
+    @State private var editingReminder = false
+    @State private var draftMinutes = 0
 
     let state: WatchState
     let continueToBolus: Bool
@@ -78,10 +80,32 @@ struct CarbsInputView: View {
                 .disabled(carbsAmount >= effectiveCarbsLimit)
             }.padding(.horizontal)
 
-            Text("Carbohydrates")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .padding(.bottom)
+            if state.mealReminderEnabled {
+                Button {
+                    draftMinutes = state.mealReminderMinutes
+                    editingReminder = true
+                } label: {
+                    HStack {
+                        Image(systemName: "timer")
+                        if state.mealReminderMinutes > 0 {
+                            Text("\(state.mealReminderMinutes) min")
+                        } else {
+                            Text("Remind Me to Eat")
+                        }
+                    }
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.borderless)
+                .tint(.orange)
+            } else {
+                Text("Carbohydrates")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .padding(.bottom)
+            }
 
             Spacer()
 
@@ -118,6 +142,30 @@ struct CarbsInputView: View {
                 }
                 .tint(.orange)
                 .accessibilityLabel(state.mealNote.isEmpty ? Text("Add meal note") : Text("Edit meal note"))
+            }
+        }
+        .sheet(isPresented: $editingReminder, onDismiss: { isCrownFocused = true }) {
+            NavigationStack {
+                Picker("Remind Me to Eat", selection: $draftMinutes) {
+                    Text("Off").tag(0)
+                    ForEach(1 ... 60, id: \.self) { minute in
+                        Text("\(minute) min").tag(minute)
+                    }
+                }
+                .pickerStyle(.wheel)
+                .labelsHidden()
+                .navigationTitle("Meal timer")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { editingReminder = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            state.mealReminderMinutes = state.mealReminderEnabled ? draftMinutes : 0
+                            editingReminder = false
+                        }
+                    }
+                }
             }
         }
         .sheet(isPresented: $editingNote, onDismiss: { isCrownFocused = true }) {

@@ -253,8 +253,9 @@ platform :ios do
     # APP_DEV_VERSION only has a 4th component off main (e.g. 1.0.2.33 on dev)
     dev_version = xcconfig["APP_DEV_VERSION"].to_s
     on_main = dev_version.split(".").length != 4
-    version_note = on_main ? "" : " "+dev_version
+    version_note = on_main || git_branch == dev_version ? "" : " "+dev_version
     notes = git_branch+version_note+" "+last_git_commit[:abbreviated_commit_hash]
+    notes = "1.1.0.1 - Watch meal notes and meal-time reminders\n"+notes if dev_version == "1.1.0.1"
     release_notes = on_main && bundled_release_notes("#{GITHUB_WORKSPACE}/Trio.ipa")
     notes += "\n\n"+release_notes if release_notes
 

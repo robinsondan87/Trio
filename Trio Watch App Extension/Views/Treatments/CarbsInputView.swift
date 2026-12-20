@@ -7,6 +7,8 @@ struct CarbsInputView: View {
     @Binding var navigationPath: NavigationPath
     @State private var carbsAmount: Double = 0.0 // Needs to be Double due to .digitalCrownRotation() stride
     @FocusState private var isCrownFocused: Bool // Manage crown focus
+    @State private var editingNote = false
+    @State private var draftNote = ""
 
     let state: WatchState
     let continueToBolus: Bool
@@ -108,14 +110,38 @@ struct CarbsInputView: View {
         .onChange(of: carbsAmount) { state.markEntryEdited() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Image(systemName: "fork.knife")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 14, height: 14)
-                    .padding()
-                    .background(Color.orange)
-                    .foregroundStyle(.white)
-                    .clipShape(Circle())
+                Button {
+                    draftNote = state.mealNote
+                    editingNote = true
+                } label: {
+                    Image(systemName: state.mealNote.isEmpty ? "square.and.pencil" : "note.text")
+                }
+                .tint(.orange)
+                .accessibilityLabel(state.mealNote.isEmpty ? Text("Add meal note") : Text("Edit meal note"))
+            }
+        }
+        .sheet(isPresented: $editingNote, onDismiss: { isCrownFocused = true }) {
+            NavigationStack {
+                ScrollView {
+                    TextField("Meal note", text: $draftNote)
+                    if !draftNote.isEmpty {
+                        Text(draftNote).font(.footnote)
+                    }
+                    Button("Save") {
+                        state.mealNote = WatchMealNote.normalized(draftNote) ?? ""
+                        editingNote = false
+                    }
+                    .disabled(draftNote.count > 200)
+                    if draftNote.count > 200 {
+                        Text("Maximum 200 characters").font(.footnote)
+                    }
+                }
+                .navigationTitle("Meal note")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { editingNote = false }
+                    }
+                }
             }
         }
     }

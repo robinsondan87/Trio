@@ -1,3 +1,29 @@
+import Foundation
+
+enum WatchMealNote {
+    static func normalized(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return String(trimmed.prefix(200))
+    }
+
+    static func carbsMessage(grams: Int, date: Date, note: String?) -> [String: Any] {
+        var message: [String: Any] = [
+            WatchMessageKeys.carbs: grams,
+            WatchMessageKeys.date: date.timeIntervalSince1970
+        ]
+        if let note = normalized(note) {
+            message[WatchMessageKeys.mealNote] = note
+        }
+        return message
+    }
+
+    static func storedNote(from message: [String: Any]) -> String {
+        let source = String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
+        guard let note = normalized(message[WatchMessageKeys.mealNote] as? String) else { return source }
+        return "\(source): \(note)"
+    }
+}
+
 enum WatchMessageKeys {
     // Request/Response Keys
     static let date = "date"
@@ -11,6 +37,7 @@ enum WatchMessageKeys {
     // Treatment Keys
     static let bolus = "bolus"
     static let carbs = "carbs"
+    static let mealNote = "mealNote"
     static let cancelBolus = "cancelBolus"
     static let bolusCanceled = "bolusCanceled"
     static let bolusProgress = "bolusProgress"

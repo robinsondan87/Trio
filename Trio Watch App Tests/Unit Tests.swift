@@ -216,6 +216,7 @@ import WatchKit
     /// An entry on the confirm screen: 20 g carbs and 3 U, last edited at `entryStart`
     private func enterMealBolus() {
         watchState.carbsAmount = 20
+        watchState.mealNote = "Toast"
         watchState.bolusAmount = 3.0
         watchState.confirmationProgress = 0.5
         watchState.markEntryEdited(at: entryStart)
@@ -224,6 +225,7 @@ import WatchKit
     private func expectEntryCleared() {
         #expect(watchState.bolusAmount == 0)
         #expect(watchState.carbsAmount == 0)
+        #expect(watchState.mealNote.isEmpty)
         #expect(watchState.confirmationProgress == 0)
         #expect(watchState.entryEditedAt == nil)
     }
@@ -282,7 +284,25 @@ import WatchKit
         expectEntryCleared()
     }
 
+    @Test("Meal notes round-trip only on carb messages") func testMealNote() {
+        let message = WatchMealNote.carbsMessage(grams: 4, date: entryStart, note: "  Toast 10m\n")
+        #expect(message[WatchMessageKeys.carbs] as? Int == 4)
+        #expect(message[WatchMessageKeys.date] as? Double == entryStart.timeIntervalSince1970)
+        #expect(message[WatchMessageKeys.bolus] == nil)
+        #expect(WatchMealNote.storedNote(from: message) == String(localized: "Via Watch") + ": Toast 10m")
+        #expect(WatchMealNote.normalized(String(repeating: "a", count: 201))?.count == 200)
+    }
+
+    @Test("Blank notes preserve the original Watch message") func testNoMealNote() {
+        let message = WatchMealNote.carbsMessage(grams: 3, date: entryStart, note: " \n")
+        #expect(message.count == 2)
+        #expect(message[WatchMessageKeys.mealNote] == nil)
+        #expect(WatchMealNote.storedNote(from: message) == String(localized: "Via Watch"))
+        #expect(WatchMealNote.storedNote(from: [WatchMessageKeys.mealNote: 1]) == String(localized: "Via Watch"))
+    }
+
     @Test("Logging fresh carbs sends them") func testFreshCarbsSent() throws {
+        watchState.mealNote = "Toast"
         watchState.markEntryEdited(at: entryStart)
         watchState.session = nil
 

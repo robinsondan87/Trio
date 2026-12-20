@@ -843,7 +843,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
             {
                 let date = Date(timeIntervalSince1970: timestamp)
                 info(.watch, "Watch requested \(carbsAmount) g carbs at \(date)")
-                self.handleCarbsRequest(carbsAmount, date)
+                self.handleCarbsRequest(carbsAmount, date, note: WatchMealNote.storedNote(from: message))
             } else if let bolusAmount = message[WatchMessageKeys.bolus] as? Double,
                       let carbsAmount = message[WatchMessageKeys.carbs] as? Int,
                       let timestamp = message[WatchMessageKeys.date] as? TimeInterval
@@ -854,6 +854,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                     bolusAmount: Decimal(bolusAmount),
                     carbsAmount: Decimal(carbsAmount),
                     date: date,
+                    note: WatchMealNote.storedNote(from: message),
                     overriding: self.overriddenBolusChecks(in: message)
                 )
             } else if message[WatchMessageKeys.cancelOverride] == nil,
@@ -1087,7 +1088,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     /// - Parameters:
     ///   - amount: The carbs amount in grams
     ///   - date: Timestamp for the carbs entry
-    private func handleCarbsRequest(_ amount: Int, _ date: Date) {
+    private func handleCarbsRequest(_ amount: Int, _ date: Date, note: String) {
         guard isWatchActionAllowed(\.allowsTreatments, action: "carbs") else { return }
         Task {
             let context = CoreDataStack.shared.newTaskContext()
@@ -1097,7 +1098,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                 carbEntry.id = UUID()
                 carbEntry.carbs = Double(truncating: amount as NSNumber)
                 carbEntry.date = date
-                carbEntry.note = String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
+                carbEntry.note = note
                 carbEntry.isFPU = false // set this to false to ensure watch-entered carbs are displayed in main chart
                 carbEntry.isUploadedToNS = false
                 carbEntry.isUploadedToHealth = false
@@ -1145,6 +1146,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
         bolusAmount: Decimal,
         carbsAmount: Decimal,
         date: Date,
+        note: String,
         overriding: Set<BolusSafetyCheck>
     ) {
         guard isWatchActionAllowed(\.allowsTreatments, action: "meal bolus") else { return }
@@ -1168,7 +1170,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                     carbEntry.id = UUID()
                     carbEntry.carbs = NSDecimalNumber(decimal: carbsAmount).doubleValue
                     carbEntry.date = date
-                    carbEntry.note = String(localized: "Via Watch", comment: "Note added to carb entry when entered via watch")
+                    carbEntry.note = note
                     carbEntry.isFPU = false // set this to false to ensure watch-entered carbs are displayed in main chart
                     carbEntry.isUploadedToNS = false
                     carbEntry.isUploadedToHealth = false

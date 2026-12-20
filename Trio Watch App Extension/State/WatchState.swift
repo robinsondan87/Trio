@@ -39,6 +39,7 @@ import WidgetKit
     /// treatments inputs
     /// used to store carbs for combined meal-bolus-treatments
     var carbsAmount: Int = 0
+    var mealNote = ""
     var fatAmount: Int = 0
     var proteinAmount: Int = 0
     var bolusAmount: Double = 0.0
@@ -279,6 +280,7 @@ import WidgetKit
     func clearEntry() {
         bolusAmount = 0
         carbsAmount = 0
+        mealNote = ""
         fatAmount = 0
         proteinAmount = 0
         recommendedBolus = 0

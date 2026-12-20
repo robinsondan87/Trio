@@ -10,9 +10,10 @@ extension WatchState {
         guard refuseIfExpired(at: now) == false else { return }
 
         let carbs = carbsAmount
+        let note = mealNote
         clearEntry()
         if carbs > 0 {
-            sendCarbsRequest(carbs, now)
+            sendCarbsRequest(carbs, now, note: note)
         }
         sendBolusRequest(Decimal(amount))
     }
@@ -21,8 +22,9 @@ extension WatchState {
     func sendCarbsEntry(_ amount: Int, at now: Date = Date()) {
         guard refuseIfExpired(at: now) == false else { return }
 
+        let note = mealNote
         clearEntry()
-        sendCarbsRequest(amount, now)
+        sendCarbsRequest(amount, now, note: note)
     }
 
     private func refuseIfExpired(at now: Date) -> Bool {
@@ -70,16 +72,13 @@ extension WatchState {
     /// - Parameters:
     ///   - amount: The amount of carbs in grams
     ///   - date: The timestamp for the carb entry (defaults to current time)
-    func sendCarbsRequest(_ amount: Int, _ date: Date = Date()) {
+    func sendCarbsRequest(_ amount: Int, _ date: Date = Date(), note: String? = nil) {
         guard isAllowedByUsageMode(\.allowsTreatments, .treatments, action: "Carbs") else { return }
         guard let session = reachableSession(.treatments, notSentLog: "Carbs request not sent, phone unreachable") else { return }
 
         WatchLogger.shared.info(.treatments, "Carbs of \(amount) g requested for \(date)")
 
-        let message: [String: Any] = [
-            WatchMessageKeys.carbs: amount,
-            WatchMessageKeys.date: date.timeIntervalSince1970
-        ]
+        let message = WatchMealNote.carbsMessage(grams: amount, date: date, note: note)
         send(message, on: session, .treatments, failureLog: "Sending carbs request failed")
     }
 
